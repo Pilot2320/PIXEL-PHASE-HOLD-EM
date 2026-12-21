@@ -1,7 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { decideBotAction } from '../ai/botBrain';
 import { buildBotObservation } from '../ai/botTypes';
 import { DECK_THEMES } from '../art/deckThemes';
+import { AudioSettings, computeMusicIntensity } from '../audio/audioConfig';
+import { musicEngine } from '../audio/musicEngine';
+import { soundEngine } from '../audio/soundEngine';
 import { computePlayerCardPhases } from '../engine/evaluator';
 import {
   applyPlayerAction,
@@ -21,6 +24,7 @@ import {
   SeatPlayer,
   Street,
 } from '../engine/types';
+import { AudioControlPanel } from './AudioControlPanel';
 import { ChipStack } from './ChipStack';
 import { EndGameModal } from './EndGameModal';
 import { PixelPhaseCard } from './PixelPhaseCard';
@@ -29,6 +33,8 @@ export interface PokerTableProps {
   mode: GameModeConfig;
   deckTheme: DeckThemeId;
   onChangeDeckTheme: (deck: DeckThemeId) => void;
+  audioSettings: AudioSettings;
+  onChangeAudioSettings: (next: AudioSettings) => void;
   onExitToMenu: () => void;
 }
 
@@ -71,10 +77,45 @@ function renderRebuyHearts(left: number, max: number): string {
   return out;
 }
 
+function playPokerActionSfx(
+  currentState: GameState,
+  seatIdx: number,
+  action: PlayerAction
+): void {
+  const actor = currentState.seats[seatIdx];
+  if (!actor) return;
+  const rawToCall = Math.max(0, currentState.currentBet - actor.streetBet);
+
+  if (action.type === 'fold') {
+    soundEngine.playCardFold();
+  } else if (action.type === 'check') {
+    soundEngine.playTableCheck();
+  } else if (action.type === 'allin') {
+    soundEngine.playAllIn();
+  } else if (action.type === 'call') {
+    if (rawToCall === 0) {
+      soundEngine.playTableCheck();
+    } else if (actor.chips <= rawToCall) {
+      soundEngine.playAllIn();
+    } else {
+      soundEngine.playChipsBet(false);
+    }
+  } else if (action.type === 'raise') {
+    const maxTarget = actor.streetBet + actor.chips;
+    if ((action.amount ?? 0) >= maxTarget) {
+      soundEngine.playAllIn();
+    } else {
+      soundEngine.playChipsBet(true);
+    }
+  }
+}
+
 export const PokerTable: React.FC<PokerTableProps> = ({
   mode,
   deckTheme,
   onChangeDeckTheme,
+  audioSettings,
+  onChangeAudioSettings,
   onExitToMenu,
 }) => {
   const [state, setState] = useState<GameState>(() => createNewMatch(mode));
@@ -103,6 +144,90 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     }
     return computePlayerCardPhases(human.holeCards, state.communityCards);
   }, [human.folded, human.holeCards, state.communityCards]);
+
+  // Adaptive soundtrack intensity tied to pot threshold (600 / 2000), tournament level & all-ins
+  useEffect(() => {
+    musicEngine.setIntensity(computeMusicIntensity(state));
+  }, [state]);
+
+  // Track hand/board transitions & card phase awakenings for physical SFX
+  const prevHandRef = useRef<number>(0);
+  const prevBoardLenRef = useRef<number>(0);
+  const prevCompleteRef = useRef<boolean>(false);
+  const prevMatchStatusRef = useRef(state.matchStatus);
+  const prevPhaseSignatureRef = useRef<{ hand: number; maxPhase: number; energizedCount: number }>({
+    hand: 0,
+    maxPhase: 1,
+    energizedCount: 0,
+  });
+
+  useEffect(() => {
+    if (state.handNumber !== prevHandRef.current) {
+      prevHandRef.current = state.handNumber;
+      prevBoardLenRef.current = state.communityCards.length;
+      prevCompleteRef.current = state.isHandComplete;
+      soundEngine.playCardDeal(0);
+      soundEngine.playCardDeal(0.085);
+      soundEngine.playCardDeal(0.17);
+    } else if (state.communityCards.length > prevBoardLenRef.current) {
+      const added = state.communityCards.length - prevBoardLenRef.current;
+      prevBoardLenRef.current = state.communityCards.length;
+      for (let i = 0; i < added; i++) {
+        soundEngine.playCardDeal(i * 0.085);
+      }
+    }
+
+    if (state.isHandComplete && !prevCompleteRef.current) {
+      prevCompleteRef.current = true;
+      if (state.awards.length > 0) {
+        soundEngine.playPotWin();
+      }
+    } else if (!state.isHandComplete) {
+      prevCompleteRef.current = false;
+    }
+
+    if (state.matchStatus !== prevMatchStatusRef.current) {
+      prevMatchStatusRef.current = state.matchStatus;
+      if (state.matchStatus === 'victory') {
+        window.setTimeout(() => soundEngine.playVictoryJingle(), 260);
+      } else if (state.matchStatus === 'defeat') {
+        window.setTimeout(() => soundEngine.playDefeatJingle(), 260);
+      }
+    }
+  }, [
+    state.handNumber,
+    state.communityCards.length,
+    state.isHandComplete,
+    state.awards.length,
+    state.matchStatus,
+  ]);
+
+  useEffect(() => {
+    const phases = Object.values(playerCardPhases);
+    const maxPhase = phases.reduce((m, p) => (p > m ? p : m), 1);
+    const energizedCount = phases.filter((p) => p >= 2).length;
+    const prev = prevPhaseSignatureRef.current;
+
+    const isNewHand = state.handNumber !== prev.hand;
+    const escalated =
+      maxPhase >= 2 &&
+      (isNewHand ||
+        maxPhase > prev.maxPhase ||
+        (maxPhase === prev.maxPhase && energizedCount > prev.energizedCount));
+
+    prevPhaseSignatureRef.current = {
+      hand: state.handNumber,
+      maxPhase,
+      energizedCount,
+    };
+
+    if (escalated && !human.folded) {
+      const timer = window.setTimeout(() => {
+        soundEngine.playPhaseAwaken(maxPhase as 2 | 3);
+      }, 150);
+      return () => window.clearTimeout(timer);
+    }
+  }, [playerCardPhases, state.handNumber, human.folded]);
 
   const winningCardIdSet = useMemo(() => {
     const ids = new Set<string>();
@@ -140,6 +265,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         if (current.actingSeat !== botSeatIdx || current.isHandComplete) {
           return current;
         }
+        playPokerActionSfx(current, botSeatIdx, decision.action);
         return applyPlayerAction(current, botSeatIdx, decision.action);
       });
     }, decision.thinkMs);
@@ -182,6 +308,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
   const handleHumanAction = (action: PlayerAction) => {
     if (state.actingSeat !== 0 || state.isHandComplete) return;
+    playPokerActionSfx(state, 0, action);
     setState((curr) => applyPlayerAction(curr, 0, action));
   };
 
@@ -356,6 +483,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           <span className="topbar-pill">
             Ботов: {aliveBotsCount}/{state.mode.botCount}
           </span>
+          <AudioControlPanel
+            settings={audioSettings}
+            onChange={onChangeAudioSettings}
+          />
         </div>
       </header>
 

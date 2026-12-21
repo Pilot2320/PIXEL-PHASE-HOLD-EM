@@ -230,6 +230,83 @@ body,
 }
 
 /* TOP HEADER & DECK UNIVERSE BAR */
+.menu-audio-corner {
+  position: absolute;
+  top: 16px;
+  right: 22px;
+  z-index: 25;
+}
+
+.audio-control-wrap {
+  position: relative;
+}
+
+.audio-pill-group {
+  display: inline-flex;
+  align-items: stretch;
+  border: 2px solid #53467a;
+  background: #1b1530;
+}
+
+.audio-icon-btn,
+.audio-expand-btn {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  font-weight: 800;
+  background: transparent;
+  border: none;
+  color: #fff3b0;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.audio-icon-btn:hover,
+.audio-expand-btn:hover {
+  background: #2b224d;
+}
+
+.audio-muted {
+  color: #ff758f;
+}
+
+.audio-expand-btn {
+  border-left: 2px solid #53467a;
+  padding: 4px 7px;
+}
+
+.audio-mixer-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 210px;
+  background: rgba(18, 14, 34, 0.97);
+  border: 3px solid var(--gold);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.88);
+  z-index: 60;
+}
+
+.mixer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mixer-label-line {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.mixer-label-line strong {
+  color: var(--gold);
+}
+
 .menu-top-bar {
   position: absolute;
   top: 16px;

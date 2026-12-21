@@ -9,12 +9,16 @@ import {
   Rank,
   Suit,
 } from '../engine/types';
+import { AudioSettings } from '../audio/audioConfig';
+import { AudioControlPanel } from './AudioControlPanel';
 import { MenuLiveDemoTable } from './MenuLiveDemoTable';
 import { PixelPhaseCard } from './PixelPhaseCard';
 
 export interface ModeSelectMenuProps {
   deckTheme: DeckThemeId;
   onChangeDeckTheme: (deck: DeckThemeId) => void;
+  audioSettings: AudioSettings;
+  onChangeAudioSettings: (next: AudioSettings) => void;
   onStartMode: (mode: GameModeConfig) => void;
 }
 
@@ -30,6 +34,8 @@ const PREVIEW_SUITS: Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
 export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
   deckTheme,
   onChangeDeckTheme,
+  audioSettings,
+  onChangeAudioSettings,
   onStartMode,
 }) => {
   const [selectedId, setSelectedId] = useState<string>(GAME_MODES[0].id);
@@ -49,6 +55,14 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
     <div className="menu-screen-v2">
       {/* Live attract-mode poker match running in center background */}
       <MenuLiveDemoTable deckTheme={deckTheme} />
+
+      {/* TOP RIGHT: Quick Audio Mixer */}
+      <div className="menu-audio-corner">
+        <AudioControlPanel
+          settings={audioSettings}
+          onChange={onChangeAudioSettings}
+        />
+      </div>
 
       {/* TOP CENTER: Brand Title & Pixel Deck Universe Switcher */}
       <header className="menu-top-bar">

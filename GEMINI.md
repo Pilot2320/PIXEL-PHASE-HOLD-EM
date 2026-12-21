@@ -12,6 +12,9 @@
   - 4 юридически чистые авторские пиксельные колоды с 3 фазами боя (1 → 2 → 3): `crimson_biome` (`CRIMSON BIOME`), `hellbreach` (`HELLBREACH`), `blight_citadel` (`BLIGHT CITADEL`), `void_nest` (`VOID NEST`).
 - **Главное меню (`src/components/ModeSelectMenu.tsx`, `src/components/MenuLiveDemoTable.tsx`):**
   - В центре на фоне — живая авто-симуляция партии ботов; сверху — название `PIXEL PHASE HOLD'EM` и выбор вселенной колоды; слева внизу — выбор режима; справа внизу — интерактивное превью 3 фаз карт.
+- **Звук и адаптивная музыка (`src/audio/soundEngine.ts`, `src/audio/musicEngine.ts`, `src/audio/audioConfig.ts`, `src/components/AudioControlPanel.tsx`):**
+  - Процедурный синтез физических покерных SFX на Web Audio API (щелчок/шелест карт, двойной стук костяшкой по дубовому столу, керамические фишки, саб-бас олл-ина, пробуждение II/III фаз, джинглы победы/поражения).
+  - 4 адаптивных саундтрека под каждую колоду с разгоном при банке от `600` (в режимах со стеком 1000), от `2000` (в «Тронной Резне»), росте уровня блайндов и олл-инах + микшер громкости в `localStorage`.
 
 ## Команды
 - `npm test` — прогон unit-тестов (`vitest run`).

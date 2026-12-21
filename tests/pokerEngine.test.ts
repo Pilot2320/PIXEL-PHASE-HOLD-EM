@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decideBotAction } from '../src/ai/botBrain';
 import { buildBotObservation } from '../src/ai/botTypes';
 import { DECK_THEMES, SUIT_VISUALS } from '../src/art/deckThemes';
+import { computeMusicIntensity } from '../src/audio/audioConfig';
 import { RANKS, SUITS } from '../src/engine/cards';
 import {
   computePlayerCardPhases,
@@ -181,6 +182,32 @@ describe('Blood Moon & Throne Carnage Game Modes', () => {
       activeSmallBlind: 40,
       activeBigBlind: 80,
     });
+  });
+});
+
+describe('Adaptive Soundtrack Intensity Thresholds', () => {
+  it('ramps up at 600 pot in Classic/Tournament and at 2000 pot in Throne Carnage', () => {
+    expect(computeMusicIntensity(null)).toBeCloseTo(0.12, 2);
+
+    const classic = createNewMatch(getGameModeById('texas_holdem'));
+    expect(computeMusicIntensity({ ...classic, pot: 420 })).toBeLessThan(0.5);
+    expect(computeMusicIntensity({ ...classic, pot: 600 })).toBeGreaterThanOrEqual(0.68);
+    expect(computeMusicIntensity({ ...classic, pot: 1150 })).toBeCloseTo(1.0, 2);
+
+    const bloodMoon = createNewMatch(getGameModeById('blood_moon_turbo'));
+    const lvl1 = computeMusicIntensity({ ...bloodMoon, blindLevel: 1, pot: 30 });
+    const lvl4 = computeMusicIntensity({ ...bloodMoon, blindLevel: 4, pot: 30 });
+    expect(lvl4).toBeGreaterThan(lvl1);
+    expect(computeMusicIntensity({ ...bloodMoon, pot: 620 })).toBeGreaterThanOrEqual(0.68);
+
+    const carnage = createNewMatch(getGameModeById('throne_carnage'));
+    expect(computeMusicIntensity({ ...carnage, pot: 1400 })).toBeLessThan(0.5);
+    expect(computeMusicIntensity({ ...carnage, pot: 2000 })).toBeGreaterThanOrEqual(0.68);
+
+    // Active all-in immediately drives intensity to 1.0
+    expect(
+      computeMusicIntensity({ ...classic, pot: 200, isAllInRunout: true })
+    ).toBe(1.0);
   });
 });
 
