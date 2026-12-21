@@ -13,6 +13,8 @@ interface ChipTier {
 }
 
 const CHIP_TIERS: ChipTier[] = [
+  { value: 5000, color: '#d90429', edge: '#ffd166' },
+  { value: 1000, color: '#ffb703', edge: '#fff3b0' },
   { value: 500, color: '#9d4edd', edge: '#e0aaff' },
   { value: 100, color: '#212529', edge: '#ffd166' },
   { value: 25, color: '#2d6a4f', edge: '#95d5b2' },

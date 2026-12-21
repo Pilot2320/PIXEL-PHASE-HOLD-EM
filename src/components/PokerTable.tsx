@@ -185,11 +185,13 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     setState((curr) => applyPlayerAction(curr, 0, action));
   };
 
+  const betStep = Math.max(5, state.activeSmallBlind);
+
   const setPresetRaise = (target: number) => {
     if (!legal.canRaise) return;
     const clamped = Math.max(
       legal.minRaiseTo,
-      Math.min(legal.maxRaiseTo, Math.round(target / 5) * 5)
+      Math.min(legal.maxRaiseTo, Math.round(target / betStep) * betStep)
     );
     setRaiseAmount(clamped);
   };
@@ -199,6 +201,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   ).length;
 
   const isBloodMoon = Boolean(state.mode.blindDoubleEveryHands);
+  const isThroneCarnage = state.mode.id === 'throne_carnage';
 
   const renderBotSeat = (seat: SeatPlayer) => {
     const isActing = state.actingSeat === seat.seatIndex && !state.isHandComplete;
@@ -206,11 +209,18 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     const badgeText = formatActionBadge(seat.lastAction);
     const showBotCards =
       state.revealAllActiveHands && !seat.folded && seat.holeCards.length === 2;
+    // Symmetrical top-left & top-right seating when playing 3-handed (1 human + 2 bots)
+    const visualPos =
+      state.seats.length === 3
+        ? seat.seatIndex === 1
+          ? 2
+          : 4
+        : seat.seatIndex;
 
     return (
       <div
         key={seat.id}
-        className={`seat-pod seat-pos-${seat.seatIndex} ${
+        className={`seat-pod seat-pos-${visualPos} ${
           isActing ? 'seat-acting' : ''
         } ${seat.folded && !seat.eliminated ? 'seat-folded' : ''} ${
           seat.eliminated ? 'seat-eliminated' : ''
@@ -294,7 +304,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const humanBadge = formatActionBadge(human.lastAction);
 
   return (
-    <div className={`table-screen ${isBloodMoon ? 'table-blood-moon' : ''}`}>
+    <div
+      className={`table-screen ${isBloodMoon ? 'table-blood-moon' : ''} ${
+        isThroneCarnage ? 'table-throne-carnage' : ''
+      }`}
+    >
       <header className="table-topbar">
         <div className="topbar-left">
           <button
@@ -543,7 +557,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   className="pixel-slider"
                   min={legal.minRaiseTo}
                   max={legal.maxRaiseTo}
-                  step={5}
+                  step={betStep}
                   value={raiseAmount}
                   onChange={(e) => setRaiseAmount(Number(e.target.value))}
                 />

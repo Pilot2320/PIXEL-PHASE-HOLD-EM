@@ -137,13 +137,18 @@ export function decideBotAction(
   const pressureThink = toCall > obs.bigBlind * 6 ? 450 : 0;
   const thinkMs = baseThink + pressureThink;
 
+  const chipStep = Math.max(5, Math.floor(obs.bigBlind / 2));
+
   const pickRaiseAmount = (sizingPotMultiplier: number): PlayerAction => {
     if (!legal.canRaise) {
       return legal.canCall ? { type: 'call' } : { type: 'check' };
     }
     const desired =
       obs.currentBet +
-      roundToBlindStep(Math.max(obs.bigBlind * 2, obs.pot * sizingPotMultiplier));
+      roundToBlindStep(
+        Math.max(obs.bigBlind * 2, obs.pot * sizingPotMultiplier),
+        chipStep
+      );
     const clamped = Math.max(
       legal.minRaiseTo,
       Math.min(legal.maxRaiseTo, desired)

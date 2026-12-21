@@ -91,7 +91,10 @@ export interface PotAward {
   winningCardIds?: string[];
 }
 
-export type GameModeId = 'texas_holdem' | 'blood_moon_turbo' | 'omaha_holdem';
+export type GameModeId =
+  | 'texas_holdem'
+  | 'blood_moon_turbo'
+  | 'throne_carnage';
 
 export interface GameModeConfig {
   id: GameModeId;

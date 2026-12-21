@@ -90,8 +90,70 @@ describe('Reactive Card Phases, 4-Color Suits & Multi-Universe Decks', () => {
   });
 });
 
-describe('Blood Moon Tournament Mode (Escalating Blinds & Zero Rebuys)', () => {
-  it('doubles blinds every 6 hands and disables rebuys', () => {
+describe('Blood Moon & Throne Carnage Game Modes', () => {
+  it('marks all 3 modes available with uniform ДОСТУПЕН badge', () => {
+    expect(GAME_MODES).toHaveLength(3);
+    for (const mode of GAME_MODES) {
+      expect(mode.available).toBe(true);
+      expect(mode.badgeText).toBe('ДОСТУПЕН');
+    }
+  });
+
+  it('configures Throne Carnage as 3-player high-stakes 5000 stack, 50/100 blinds, 1 rebuy', () => {
+    const carnage = getGameModeById('throne_carnage');
+    expect(carnage.startingChips).toBe(5000);
+    expect(carnage.smallBlind).toBe(50);
+    expect(carnage.bigBlind).toBe(100);
+    expect(carnage.botCount).toBe(2);
+    expect(carnage.maxRebuys).toBe(1);
+
+    const state = createNewMatch(carnage);
+    expect(state.seats).toHaveLength(3);
+    expect(state.pot).toBe(150);
+    const total = state.seats.reduce((s, p) => s + p.chips, 0) + state.pot;
+    expect(total).toBe(15000);
+    for (const seat of state.seats) {
+      expect(seat.rebuysLeft).toBe(1);
+    }
+
+    // Simulate 15 hands of 3-handed Throne Carnage & check chip invariant (15000 + rebuys*5000)
+    let seed = 777;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    let match = createNewMatch(carnage, rng);
+    for (let h = 0; h < 15; h++) {
+      let guard = 0;
+      while (!match.isHandComplete && guard < 200) {
+        guard++;
+        if (match.isAllInRunout) {
+          match = stepAllInRunout(match);
+          continue;
+        }
+        const actor = match.actingSeat!;
+        const legal = getLegalActions(match, actor);
+        const obs = buildBotObservation(match, actor, legal);
+        const decision = decideBotAction(obs, rng);
+        match = applyPlayerAction(match, actor, decision.action);
+      }
+      if (match.matchStatus === 'awaiting_player_rebuy') {
+        match = confirmPlayerRebuy(match);
+      }
+      const usedRebuys = match.seats.reduce(
+        (acc, s) => acc + (match.mode.maxRebuys - s.rebuysLeft),
+        0
+      );
+      const sumChips = match.seats.reduce((acc, s) => acc + s.chips, 0);
+      expect(sumChips).toBe(15000 + usedRebuys * 5000);
+      if (match.matchStatus === 'victory' || match.matchStatus === 'defeat') {
+        break;
+      }
+      match = startNextHand(match, rng);
+    }
+  });
+
+  it('doubles blinds every 6 hands and disables rebuys in Blood Moon mode', () => {
     const bloodMoon = getGameModeById('blood_moon_turbo');
     expect(bloodMoon.available).toBe(true);
     expect(bloodMoon.maxRebuys).toBe(0);

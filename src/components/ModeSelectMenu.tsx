@@ -117,17 +117,21 @@ export const ModeSelectMenu: React.FC<ModeSelectMenuProps> = ({
                   </span>
                 </div>
                 <div className="compact-mode-meta">
+                  <span>{mode.botCount + 1} игр.</span>
+                  <span>•</span>
+                  <span>Стек {mode.startingChips}</span>
+                  <span>•</span>
                   <span>
                     Блайнды {mode.smallBlind}/{mode.bigBlind}
                     {mode.blindDoubleEveryHands
-                      ? ` (×2 / ${mode.blindDoubleEveryHands} разд.)`
+                      ? ` (×2/${mode.blindDoubleEveryHands}р)`
                       : ''}
                   </span>
                   <span>•</span>
                   <span>
                     {mode.maxRebuys > 0
-                      ? `Докупы: ${mode.maxRebuys}×${mode.startingChips}`
-                      : 'Без докупов'}
+                      ? `Докупы: ${mode.maxRebuys}×`
+                      : '0 докупов'}
                   </span>
                 </div>
               </button>

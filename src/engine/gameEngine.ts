@@ -127,8 +127,18 @@ export function createNewMatch(
     },
   ];
 
+  const personaPool = [...BOT_PERSONAS];
+  if (mode.botCount < personaPool.length) {
+    for (let i = personaPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = personaPool[i];
+      personaPool[i] = personaPool[j];
+      personaPool[j] = tmp;
+    }
+  }
+
   for (let i = 0; i < mode.botCount; i++) {
-    const persona = BOT_PERSONAS[i % BOT_PERSONAS.length];
+    const persona = personaPool[i % personaPool.length];
     seats.push({
       seatIndex: i + 1,
       id: `bot_${persona.id}`,

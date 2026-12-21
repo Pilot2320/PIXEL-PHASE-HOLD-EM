@@ -1,7 +1,7 @@
 {
   "name": "pixel-phase-holdem",
   "productName": "Pixel Phase Holdem",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Desktop Texas Hold'em Poker with multi-universe reactive pixel-art boss phases",
   "author": "Pixel Phase Studio",
   "main": "electron/main.cjs",
