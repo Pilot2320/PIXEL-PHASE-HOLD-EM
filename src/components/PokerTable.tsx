@@ -1,0 +1,609 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { decideBotAction } from '../ai/botBrain';
+import { buildBotObservation } from '../ai/botTypes';
+import { DECK_THEMES } from '../art/deckThemes';
+import { computePlayerCardPhases } from '../engine/evaluator';
+import {
+  applyPlayerAction,
+  confirmPlayerRebuy,
+  createNewMatch,
+  declinePlayerRebuy,
+  getLegalActions,
+  startNextHand,
+  stepAllInRunout,
+} from '../engine/gameEngine';
+import {
+  DeckThemeId,
+  GameModeConfig,
+  GameState,
+  LastActionBadge,
+  PlayerAction,
+  SeatPlayer,
+  Street,
+} from '../engine/types';
+import { ChipStack } from './ChipStack';
+import { EndGameModal } from './EndGameModal';
+import { PixelPhaseCard } from './PixelPhaseCard';
+
+export interface PokerTableProps {
+  mode: GameModeConfig;
+  deckTheme: DeckThemeId;
+  onChangeDeckTheme: (deck: DeckThemeId) => void;
+  onExitToMenu: () => void;
+}
+
+const STREET_LABELS_RU: Record<Street, string> = {
+  preflop: 'ПРЕФЛОП',
+  flop: 'ФЛОП',
+  turn: 'ТЁРН',
+  river: 'РИВЕР',
+  showdown: 'ВСКРЫТИЕ',
+};
+
+function formatActionBadge(badge?: LastActionBadge): string | null {
+  if (!badge) return null;
+  switch (badge.type) {
+    case 'sb':
+      return `МБ ${badge.amount ?? ''}`;
+    case 'bb':
+      return `ББ ${badge.amount ?? ''}`;
+    case 'fold':
+      return 'ПАС';
+    case 'check':
+      return 'ЧЕК';
+    case 'call':
+      return `КОЛЛ ${badge.amount ?? ''}`;
+    case 'raise':
+      return `РЕЙЗ ${badge.amount ?? ''}`;
+    case 'allin':
+      return `ОЛЛ-ИН ${badge.amount ?? ''}`;
+    case 'rebuy':
+      return `ДОКУП +${badge.amount ?? 1000}`;
+  }
+}
+
+function renderRebuyHearts(left: number, max: number): string {
+  if (max <= 0) return 'БЕЗ ДОКУПОВ';
+  let out = '';
+  for (let i = 0; i < max; i++) {
+    out += i < left ? '♥' : '♡';
+  }
+  return out;
+}
+
+export const PokerTable: React.FC<PokerTableProps> = ({
+  mode,
+  deckTheme,
+  onChangeDeckTheme,
+  onExitToMenu,
+}) => {
+  const [state, setState] = useState<GameState>(() => createNewMatch(mode));
+  const [raiseAmount, setRaiseAmount] = useState<number>(mode.bigBlind * 2);
+
+  const human = state.seats[0];
+  const legal = useMemo(() => getLegalActions(state, 0), [state]);
+
+  useEffect(() => {
+    if (legal.canRaise) {
+      setRaiseAmount((prev) =>
+        Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, prev))
+      );
+    }
+  }, [
+    legal.canRaise,
+    legal.minRaiseTo,
+    legal.maxRaiseTo,
+    state.handNumber,
+    state.street,
+  ]);
+
+  const playerCardPhases = useMemo(() => {
+    if (human.folded || human.holeCards.length === 0) {
+      return {};
+    }
+    return computePlayerCardPhases(human.holeCards, state.communityCards);
+  }, [human.folded, human.holeCards, state.communityCards]);
+
+  const winningCardIdSet = useMemo(() => {
+    const ids = new Set<string>();
+    for (const award of state.awards) {
+      for (const cid of award.winningCardIds ?? []) {
+        ids.add(cid);
+      }
+    }
+    return ids;
+  }, [state.awards]);
+
+  const winnerSeatsSet = useMemo(
+    () => new Set(state.awards.map((a) => a.seatIndex)),
+    [state.awards]
+  );
+
+  useEffect(() => {
+    if (
+      state.isHandComplete ||
+      state.isAllInRunout ||
+      state.matchStatus !== 'playing' ||
+      state.actingSeat === null ||
+      state.actingSeat === 0
+    ) {
+      return;
+    }
+
+    const botSeatIdx = state.actingSeat;
+    const botLegal = getLegalActions(state, botSeatIdx);
+    const observation = buildBotObservation(state, botSeatIdx, botLegal);
+    const decision = decideBotAction(observation);
+
+    const timer = window.setTimeout(() => {
+      setState((current) => {
+        if (current.actingSeat !== botSeatIdx || current.isHandComplete) {
+          return current;
+        }
+        return applyPlayerAction(current, botSeatIdx, decision.action);
+      });
+    }, decision.thinkMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    state.actingSeat,
+    state.isHandComplete,
+    state.isAllInRunout,
+    state.matchStatus,
+    state.street,
+    state.pot,
+    state.currentBet,
+  ]);
+
+  useEffect(() => {
+    if (!state.isAllInRunout || state.isHandComplete) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setState((current) => stepAllInRunout(current));
+    }, 1050);
+    return () => window.clearTimeout(timer);
+  }, [state.isAllInRunout, state.isHandComplete, state.street]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.code === 'Space' || e.code === 'Enter') &&
+        state.isHandComplete &&
+        state.matchStatus === 'playing'
+      ) {
+        e.preventDefault();
+        setState((curr) => startNextHand(curr));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [state.isHandComplete, state.matchStatus]);
+
+  const handleHumanAction = (action: PlayerAction) => {
+    if (state.actingSeat !== 0 || state.isHandComplete) return;
+    setState((curr) => applyPlayerAction(curr, 0, action));
+  };
+
+  const setPresetRaise = (target: number) => {
+    if (!legal.canRaise) return;
+    const clamped = Math.max(
+      legal.minRaiseTo,
+      Math.min(legal.maxRaiseTo, Math.round(target / 5) * 5)
+    );
+    setRaiseAmount(clamped);
+  };
+
+  const aliveBotsCount = state.seats.filter(
+    (s) => !s.isHuman && !s.eliminated
+  ).length;
+
+  const isBloodMoon = Boolean(state.mode.blindDoubleEveryHands);
+
+  const renderBotSeat = (seat: SeatPlayer) => {
+    const isActing = state.actingSeat === seat.seatIndex && !state.isHandComplete;
+    const isWinner = state.isHandComplete && winnerSeatsSet.has(seat.seatIndex);
+    const badgeText = formatActionBadge(seat.lastAction);
+    const showBotCards =
+      state.revealAllActiveHands && !seat.folded && seat.holeCards.length === 2;
+
+    return (
+      <div
+        key={seat.id}
+        className={`seat-pod seat-pos-${seat.seatIndex} ${
+          isActing ? 'seat-acting' : ''
+        } ${seat.folded && !seat.eliminated ? 'seat-folded' : ''} ${
+          seat.eliminated ? 'seat-eliminated' : ''
+        } ${isWinner ? 'seat-winner' : ''}`}
+      >
+        <div className="seat-cards-row">
+          {!seat.eliminated &&
+            seat.holeCards.map((c, idx) => (
+              <PixelPhaseCard
+                key={c.id}
+                card={showBotCards ? c : undefined}
+                faceDown={!showBotCards}
+                phase={1}
+                deckTheme={deckTheme}
+                size="sm"
+                highlighted={showBotCards && winningCardIdSet.has(c.id)}
+                dealDelayMs={idx * 70}
+              />
+            ))}
+        </div>
+
+        <div className="seat-plate">
+          <div className="seat-plate-header">
+            <span
+              className="seat-avatar-dot"
+              style={{ backgroundColor: seat.avatarColor }}
+            />
+            <div className="seat-identity">
+              <span className="seat-name">{seat.name}</span>
+              <span className="seat-role">{seat.title}</span>
+            </div>
+            {state.dealerSeat === seat.seatIndex && !seat.eliminated && (
+              <span className="dealer-puck" title="Дилер">
+                D
+              </span>
+            )}
+          </div>
+
+          {seat.eliminated ? (
+            <div className="seat-busted-banner">ВЫБЫЛ</div>
+          ) : (
+            <div className="seat-stats-row">
+              <span className="seat-chips-val">⬡ {seat.chips}</span>
+              <span
+                className="seat-rebuys"
+                title={
+                  state.mode.maxRebuys > 0
+                    ? `Осталось докупов: ${seat.rebuysLeft}`
+                    : 'Турнир без докупов'
+                }
+              >
+                {renderRebuyHearts(seat.rebuysLeft, state.mode.maxRebuys)}
+              </span>
+            </div>
+          )}
+
+          {isActing && (
+            <div className="bot-thinking-bar">
+              <span>думает...</span>
+            </div>
+          )}
+
+          {badgeText && !seat.eliminated && (
+            <div className={`action-pill pill-${seat.lastAction?.type}`}>
+              {badgeText}
+            </div>
+          )}
+        </div>
+
+        {seat.streetBet > 0 && (
+          <div className="seat-bet-chips">
+            <ChipStack amount={seat.streetBet} size="sm" />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const humanIsActing = state.actingSeat === 0 && !state.isHandComplete;
+  const humanIsWinner = state.isHandComplete && winnerSeatsSet.has(0);
+  const humanBadge = formatActionBadge(human.lastAction);
+
+  return (
+    <div className={`table-screen ${isBloodMoon ? 'table-blood-moon' : ''}`}>
+      <header className="table-topbar">
+        <div className="topbar-left">
+          <button
+            type="button"
+            className="pixel-btn pixel-btn-ghost pixel-btn-sm"
+            onClick={onExitToMenu}
+          >
+            ← МЕНЮ
+          </button>
+          <span className="topbar-mode-name">{state.mode.title}</span>
+          <span className="topbar-pill">Раздача #{state.handNumber}</span>
+          <span
+            className={`topbar-pill ${
+              isBloodMoon ? 'pill-blood-moon' : ''
+            }`}
+          >
+            {isBloodMoon
+              ? `Ур.${state.blindLevel} • Блайнды ${state.activeSmallBlind}/${state.activeBigBlind}${
+                  state.handsUntilBlindUp !== null
+                    ? ` (×2 через ${state.handsUntilBlindUp})`
+                    : ''
+                }`
+              : `Блайнды ${state.activeSmallBlind}/${state.activeBigBlind}`}
+          </span>
+        </div>
+
+        <div className="topbar-right">
+          <div className="topbar-deck-switch">
+            {DECK_THEMES.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className={`topbar-deck-btn ${
+                  deckTheme === d.id ? 'topbar-deck-active' : ''
+                }`}
+                onClick={() => onChangeDeckTheme(d.id)}
+              >
+                {d.name}
+              </button>
+            ))}
+          </div>
+          <span className="topbar-pill pill-street">
+            {STREET_LABELS_RU[state.street]}
+          </span>
+          <span className="topbar-pill">
+            Ботов: {aliveBotsCount}/{state.mode.botCount}
+          </span>
+        </div>
+      </header>
+
+      <main className="arena-stage">
+        <div className="poker-felt-oval">
+          <div className="felt-inner-ring" />
+
+          <div className="board-center">
+            <div className="pot-banner">
+              <span className="pot-label">БАНК</span>
+              <ChipStack
+                amount={state.pot}
+                size="md"
+                flying={state.isHandComplete}
+              />
+            </div>
+
+            <div className="community-row">
+              {[0, 1, 2, 3, 4].map((slotIdx) => {
+                const card = state.communityCards[slotIdx];
+                if (!card) {
+                  return <div key={slotIdx} className="community-slot-empty" />;
+                }
+                return (
+                  <PixelPhaseCard
+                    key={card.id}
+                    card={card}
+                    phase={playerCardPhases[card.id] ?? 1}
+                    deckTheme={deckTheme}
+                    size="md"
+                    highlighted={
+                      state.isHandComplete && winningCardIdSet.has(card.id)
+                    }
+                    dealDelayMs={(slotIdx % 3) * 85}
+                  />
+                );
+              })}
+            </div>
+
+            {state.isHandComplete && state.awards.length > 0 && (
+              <div className="showdown-banner">
+                <div className="showdown-awards">
+                  {state.awards.map((award) => (
+                    <div key={award.seatIndex} className="award-line">
+                      <strong>{award.playerName}</strong> забирает{' '}
+                      <span className="gold-text">{award.amount}</span> фишек
+                      {award.handNameRu
+                        ? ` — ${award.handNameRu}`
+                        : ' (без вскрытия)'}
+                    </div>
+                  ))}
+                </div>
+                {state.rebuyNotices.length > 0 && (
+                  <div className="rebuy-notices">
+                    {state.rebuyNotices.map((note, idx) => (
+                      <div key={idx} className="rebuy-note-line">
+                        {note}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {state.seats.slice(1).map(renderBotSeat)}
+
+          <div
+            className={`human-seat-zone ${humanIsActing ? 'seat-acting' : ''} ${
+              human.folded ? 'seat-folded' : ''
+            } ${humanIsWinner ? 'seat-winner' : ''}`}
+          >
+            {human.streetBet > 0 && (
+              <div className="human-bet-chips">
+                <ChipStack amount={human.streetBet} size="sm" />
+              </div>
+            )}
+
+            <div className="human-cards-fan">
+              {human.holeCards.map((card, idx) => (
+                <PixelPhaseCard
+                  key={card.id}
+                  card={card}
+                  phase={playerCardPhases[card.id] ?? 1}
+                  deckTheme={deckTheme}
+                  size="lg"
+                  highlighted={
+                    state.isHandComplete && winningCardIdSet.has(card.id)
+                  }
+                  dealDelayMs={idx * 90}
+                />
+              ))}
+            </div>
+
+            <div className="human-hud-plate">
+              <div className="seat-plate-header">
+                <span
+                  className="seat-avatar-dot"
+                  style={{ backgroundColor: human.avatarColor }}
+                />
+                <div className="seat-identity">
+                  <span className="seat-name">{human.name}</span>
+                  <span className="seat-role">{human.title}</span>
+                </div>
+                {state.dealerSeat === 0 && (
+                  <span className="dealer-puck" title="Дилер">
+                    D
+                  </span>
+                )}
+              </div>
+              <div className="seat-stats-row">
+                <span className="seat-chips-val">⬡ {human.chips}</span>
+                <span className="seat-rebuys">
+                  {state.mode.maxRebuys > 0
+                    ? `Докупы: ${renderRebuyHearts(
+                        human.rebuysLeft,
+                        state.mode.maxRebuys
+                      )}`
+                    : 'БЕЗ ДОКУПОВ'}
+                </span>
+              </div>
+              {humanBadge && (
+                <div className={`action-pill pill-${human.lastAction?.type}`}>
+                  {humanBadge}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer className="action-dock">
+        {state.isHandComplete && state.matchStatus === 'playing' ? (
+          <div className="next-hand-bar">
+            <button
+              type="button"
+              className="pixel-btn pixel-btn-primary pixel-btn-lg"
+              onClick={() => setState((curr) => startNextHand(curr))}
+            >
+              СЛЕДУЮЩАЯ РАЗДАЧА (ПРОБЕЛ) →
+            </button>
+          </div>
+        ) : humanIsActing ? (
+          <div className="controls-grid">
+            <div className="primary-actions">
+              <button
+                type="button"
+                className="pixel-btn pixel-btn-danger"
+                onClick={() => handleHumanAction({ type: 'fold' })}
+              >
+                ПАС
+              </button>
+
+              {legal.canCheck ? (
+                <button
+                  type="button"
+                  className="pixel-btn pixel-btn-secondary"
+                  onClick={() => handleHumanAction({ type: 'check' })}
+                >
+                  ЧЕК
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="pixel-btn pixel-btn-secondary"
+                  onClick={() => handleHumanAction({ type: 'call' })}
+                >
+                  {legal.callAmount >= human.chips
+                    ? `КОЛЛ ОЛЛ-ИН (${legal.callAmount})`
+                    : `УРАВНЯТЬ ${legal.callAmount}`}
+                </button>
+              )}
+
+              {legal.canRaise && (
+                <button
+                  type="button"
+                  className="pixel-btn pixel-btn-primary"
+                  onClick={() =>
+                    handleHumanAction(
+                      raiseAmount >= legal.maxRaiseTo
+                        ? { type: 'allin' }
+                        : { type: 'raise', amount: raiseAmount }
+                    )
+                  }
+                >
+                  {raiseAmount >= legal.maxRaiseTo
+                    ? `ОЛЛ-ИН (${legal.maxRaiseTo})`
+                    : state.currentBet === 0
+                    ? `СТАВКА ${raiseAmount}`
+                    : `РЕЙЗ ДО ${raiseAmount}`}
+                </button>
+              )}
+            </div>
+
+            {legal.canRaise && (
+              <div className="raise-controls">
+                <input
+                  type="range"
+                  className="pixel-slider"
+                  min={legal.minRaiseTo}
+                  max={legal.maxRaiseTo}
+                  step={5}
+                  value={raiseAmount}
+                  onChange={(e) => setRaiseAmount(Number(e.target.value))}
+                />
+                <div className="raise-presets">
+                  <button
+                    type="button"
+                    className="preset-chip-btn"
+                    onClick={() => setPresetRaise(legal.minRaiseTo)}
+                  >
+                    Мин ({legal.minRaiseTo})
+                  </button>
+                  <button
+                    type="button"
+                    className="preset-chip-btn"
+                    onClick={() =>
+                      setPresetRaise(
+                        state.currentBet + Math.floor(state.pot * 0.5)
+                      )
+                    }
+                  >
+                    1/2 Банка
+                  </button>
+                  <button
+                    type="button"
+                    className="preset-chip-btn"
+                    onClick={() => setPresetRaise(state.currentBet + state.pot)}
+                  >
+                    Банк
+                  </button>
+                  <button
+                    type="button"
+                    className="preset-chip-btn preset-allin"
+                    onClick={() => setRaiseAmount(legal.maxRaiseTo)}
+                  >
+                    ОЛЛ-ИН ({legal.maxRaiseTo})
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="waiting-turn-status">
+            {state.isAllInRunout
+              ? 'Олл-ин! Открываем оставшиеся карты на столе...'
+              : state.actingSeat !== null
+              ? `Ходит ${state.seats[state.actingSeat]?.name} (${state.seats[state.actingSeat]?.title})...`
+              : 'Ожидание...'}
+          </div>
+        )}
+      </footer>
+
+      <EndGameModal
+        state={state}
+        onConfirmRebuy={() =>
+          setState((curr) => startNextHand(confirmPlayerRebuy(curr)))
+        }
+        onDeclineRebuy={() => setState((curr) => declinePlayerRebuy(curr))}
+        onRestartMatch={() => setState(createNewMatch(mode))}
+        onExitToMenu={onExitToMenu}
+      />
+    </div>
+  );
+};
