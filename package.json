@@ -14,8 +14,8 @@
     "build": "npm run icons && tsc -b && vite build",
     "start": "electron .",
     "test": "vitest run",
-    "dist:win": "npm run build && electron-builder --win portable",
-    "dist:mac": "npm run build && electron-builder --mac dmg"
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never"
   },
   "build": {
     "appId": "com.pixelphase.holdem",
